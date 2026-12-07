@@ -42,4 +42,4 @@ def _ensure_valid_fernet_key(key_str: str | None) -> str:
 SECRET_KEY = _ensure_valid_fernet_key(SECRET_KEY)
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")

@@ -66,7 +66,7 @@ def generate_sql(question: str, schema_text: str, error: str = None) -> dict:
         )
 
     models_to_try = [GEMINI_MODEL]
-    for fallback in ["gemini-3.8-flash", "gemini-2.0-flash", "gemini-1.5-flash"]:
+    for fallback in ["gemini-3.5-flash-lite", "gemini-2.0-flash", "gemini-1.5-flash"]:
         if fallback not in models_to_try:
             models_to_try.append(fallback)
 
