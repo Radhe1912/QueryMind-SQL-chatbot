@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { Database, RefreshCw, Trash2, Eye, Play, Calendar, Layers, Loader2 } from 'lucide-react';
+import { Database, RefreshCw, Trash2, Eye, Play, Layers, Loader2, Sparkles } from 'lucide-react';
 import { deleteConnection, refreshSchema, getSchema } from '../api';
 
 export default function ConnectionList({
   connections,
   onRefreshList,
   onSelectForQuery,
-  onOpenSchemaModal
+  onOpenSchemaModal,
+  onOpenNotesModal
 }) {
   const [refreshingId, setRefreshingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
@@ -115,6 +116,11 @@ export default function ConnectionList({
                     <span>Schema synced:</span>
                     <span style={{ color: '#64748b' }}>{updatedTime}</span>
                   </div>
+                  {conn.ai_notes && (
+                    <div style={{ marginTop: '0.4rem', paddingTop: '0.4rem', borderTop: '1px solid #1e293b', color: '#a5b4fc', fontSize: '0.73rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={conn.ai_notes}>
+                      AI Notes: {conn.ai_notes}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -140,6 +146,21 @@ export default function ConnectionList({
                   >
                     {isRefreshing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                     <span>{isRefreshing ? 'Syncing...' : 'Sync'}</span>
+                  </button>
+
+                  <button
+                    onClick={() => onOpenNotesModal(conn)}
+                    className="btn-secondary"
+                    title="Edit Notes for the AI"
+                    style={{
+                      padding: '0.35rem 0.5rem',
+                      fontSize: '0.75rem',
+                      color: conn.ai_notes ? '#a5b4fc' : '#e2e8f0',
+                      borderColor: conn.ai_notes ? 'rgba(129, 140, 248, 0.4)' : undefined
+                    }}
+                  >
+                    <Sparkles size={14} />
+                    <span>Notes</span>
                   </button>
 
                   <button

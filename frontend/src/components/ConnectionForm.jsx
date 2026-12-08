@@ -10,6 +10,7 @@ const DEFAULT_FORM = {
   username: 'postgres',
   password: '',
   ssl_mode: 'prefer',
+  ai_notes: '',
 };
 
 export default function ConnectionForm({ onConnectionCreated, onOpenSnippetModal }) {
@@ -215,6 +216,28 @@ export default function ConnectionForm({ onConnectionCreated, onOpenSnippetModal
               <option value="allow">allow</option>
             </select>
           </div>
+        </div>
+
+        {/* Notes for the AI */}
+        <div style={{ marginBottom: '1.25rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.375rem' }}>
+            <label style={{ fontSize: '0.8rem', fontWeight: 500, color: '#cbd5e1' }}>
+              Notes for the AI (optional business definitions)
+            </label>
+            <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+              {formData.ai_notes.length}/2000
+            </span>
+          </div>
+          <textarea
+            name="ai_notes"
+            rows={3}
+            maxLength={2000}
+            placeholder="Revenue means total of orders with status paid. status values are Delivered, Cancelled, Pending."
+            value={formData.ai_notes}
+            onChange={handleChange}
+            className="input-field"
+            style={{ resize: 'vertical', lineHeight: 1.5 }}
+          />
         </div>
 
         {/* Error Feedback */}

@@ -3,6 +3,7 @@ import ConnectionForm from '../components/ConnectionForm';
 import ConnectionList from '../components/ConnectionList';
 import ReadOnlySnippetModal from '../components/ReadOnlySnippetModal';
 import SchemaViewerModal from '../components/SchemaViewerModal';
+import EditNotesModal from '../components/EditNotesModal';
 
 export default function ConnectionsPage({
   connections,
@@ -11,6 +12,7 @@ export default function ConnectionsPage({
 }) {
   const [isSnippetModalOpen, setIsSnippetModalOpen] = useState(false);
   const [schemaModalData, setSchemaModalData] = useState({ isOpen: false, name: '', text: '' });
+  const [notesModalConn, setNotesModalConn] = useState(null);
 
   const handleOpenSchemaModal = (name, text) => {
     setSchemaModalData({ isOpen: true, name, text });
@@ -34,6 +36,7 @@ export default function ConnectionsPage({
         onRefreshList={onRefreshConnections}
         onSelectForQuery={onSelectForQuery}
         onOpenSchemaModal={handleOpenSchemaModal}
+        onOpenNotesModal={(conn) => setNotesModalConn(conn)}
       />
 
       {/* Modals */}
@@ -47,6 +50,13 @@ export default function ConnectionsPage({
         onClose={handleCloseSchemaModal}
         connectionName={schemaModalData.name}
         schemaText={schemaModalData.text}
+      />
+
+      <EditNotesModal
+        isOpen={Boolean(notesModalConn)}
+        onClose={() => setNotesModalConn(null)}
+        connection={notesModalConn}
+        onSaved={onRefreshConnections}
       />
     </div>
   );

@@ -85,14 +85,46 @@ export async function getSchema(id) {
   return handleResponse(res);
 }
 
-export async function askQuestion(connectionId, question) {
+export async function updateConnectionNotes(id, aiNotes) {
+  const res = await fetchWithTimeout(`${API_BASE}/connections/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ai_notes: aiNotes }),
+  }, 10000);
+  return handleResponse(res);
+}
+
+export async function getQuestionHistory(connectionId, limit = 50) {
+  const res = await fetchWithTimeout(`${API_BASE}/connections/${connectionId}/history?limit=${limit}`, {}, 10000);
+  return handleResponse(res);
+}
+
+export async function deleteQuestionHistoryItem(connectionId, historyId) {
+  const res = await fetchWithTimeout(`${API_BASE}/connections/${connectionId}/history/${historyId}`, {
+    method: 'DELETE',
+  }, 10000);
+  return handleResponse(res);
+}
+
+export async function clearQuestionHistory(connectionId) {
+  const res = await fetchWithTimeout(`${API_BASE}/connections/${connectionId}/history`, {
+    method: 'DELETE',
+  }, 10000);
+  return handleResponse(res);
+}
+
+export async function askQuestion(connectionId, question, history = []) {
+  const payload = {
+    connection_id: Number(connectionId),
+    question: question.trim(),
+  };
+  if (Array.isArray(history) && history.length > 0) {
+    payload.history = history;
+  }
   const res = await fetchWithTimeout(`${API_BASE}/ask`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      connection_id: Number(connectionId),
-      question: question.trim(),
-    }),
+    body: JSON.stringify(payload),
   }, 60000);
   return handleResponse(res);
 }

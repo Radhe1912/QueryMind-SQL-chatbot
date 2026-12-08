@@ -14,9 +14,18 @@ import {
   Loader2,
   Sparkles,
   Layers,
-  ArrowRight
+  ArrowRight,
+  History,
+  Trash2,
+  PlusCircle,
+  X
 } from 'lucide-react';
-import { askQuestion } from '../api';
+import {
+  askQuestion,
+  getQuestionHistory,
+  deleteQuestionHistoryItem,
+  clearQuestionHistory
+} from '../api';
 import SqlResultTable from '../components/SqlResultTable';
 import SqlResultChart from '../components/SqlResultChart';
 
@@ -36,25 +45,56 @@ export default function ChatPage({
   const [question, setQuestion] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [history, setHistory] = useState([]);
+  const [savedQuestions, setSavedQuestions] = useState([]);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(true);
+  const [loadingSavedHistory, setLoadingSavedHistory] = useState(false);
   const [copiedSqlIdx, setCopiedSqlIdx] = useState(null);
   const chatBottomRef = useRef(null);
 
   const selectedConn = connections.find(c => c.id === Number(selectedConnectionId));
 
+  const fetchSavedQuestions = async (connId) => {
+    if (!connId) {
+      setSavedQuestions([]);
+      return;
+    }
+    setLoadingSavedHistory(true);
+    try {
+      const items = await getQuestionHistory(connId, 50);
+      setSavedQuestions(items || []);
+    } catch (err) {
+      console.error('Failed to load question history:', err);
+    } finally {
+      setLoadingSavedHistory(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchSavedQuestions(selectedConn?.id);
+  }, [selectedConn?.id]);
+
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [history, isLoading]);
 
-  const handleSubmit = async (e) => {
-    if (e) e.preventDefault();
-    if (!question.trim() || isLoading) return;
+  const runQuestion = async (rawQuestion) => {
+    const currentQuestion = rawQuestion.trim();
+    if (!currentQuestion || isLoading) return;
 
     if (!selectedConn) {
       alert('Please select a database connection first.');
       return;
     }
 
-    const currentQuestion = question.trim();
+    // Build follow-up context from last 3 successful turns in React state only
+    const contextHistory = history
+      .filter(item => item.status === 'success' && item.sql)
+      .slice(-3)
+      .map(item => ({
+        question: item.question,
+        sql: item.sql,
+      }));
+
     setQuestion('');
     setIsLoading(true);
 
@@ -70,8 +110,11 @@ export default function ChatPage({
     setHistory(prev => [...prev, queryItem]);
 
     try {
-      const response = await askQuestion(selectedConn.id, currentQuestion);
+      const response = await askQuestion(selectedConn.id, currentQuestion, contextHistory);
       setHistory(prev => prev.map(item => item.id === tempId ? { ...item, ...response } : item));
+      if (response.status === 'success') {
+        fetchSavedQuestions(selectedConn.id);
+      }
     } catch (err) {
       setHistory(prev => prev.map(item => item.id === tempId ? {
         ...item,
@@ -81,6 +124,37 @@ export default function ChatPage({
       } : item));
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    if (e) e.preventDefault();
+    await runQuestion(question);
+  };
+
+  const handleNewChat = () => {
+    setHistory([]);
+    setQuestion('');
+  };
+
+  const handleDeleteSavedItem = async (e, historyId) => {
+    e.stopPropagation();
+    if (!selectedConn) return;
+    try {
+      await deleteQuestionHistoryItem(selectedConn.id, historyId);
+      setSavedQuestions(prev => prev.filter(item => item.id !== historyId));
+    } catch (err) {
+      alert(`Failed to delete history item: ${err.message}`);
+    }
+  };
+
+  const handleClearAllSaved = async () => {
+    if (!selectedConn || savedQuestions.length === 0) return;
+    try {
+      await clearQuestionHistory(selectedConn.id);
+      setSavedQuestions([]);
+    } catch (err) {
+      alert(`Failed to clear history: ${err.message}`);
     }
   };
 
@@ -131,14 +205,31 @@ export default function ChatPage({
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          {selectedConn && (
+            <button
+              onClick={() => setIsHistoryOpen(prev => !prev)}
+              className="btn-secondary"
+              style={{
+                fontSize: '0.75rem',
+                padding: '0.35rem 0.65rem',
+                borderColor: isHistoryOpen ? 'rgba(99, 102, 241, 0.5)' : undefined,
+                color: isHistoryOpen ? '#a5b4fc' : undefined
+              }}
+            >
+              <History size={14} />
+              <span>History ({savedQuestions.length})</span>
+            </button>
+          )}
+
           {history.length > 0 && (
             <button
-              onClick={() => setHistory([])}
+              onClick={handleNewChat}
               className="btn-secondary"
               style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
             >
-              Clear Conversation
+              <PlusCircle size={14} />
+              <span>New chat</span>
             </button>
           )}
 
@@ -155,8 +246,11 @@ export default function ChatPage({
         </div>
       </div>
 
-      {/* Main Conversation Feed */}
-      <div style={{ flex: 1, overflowY: 'auto', marginBottom: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      {/* Main Layout: Chat Feed + Optional History Drawer */}
+      <div style={{ flex: 1, display: 'flex', gap: '1.25rem', alignItems: 'stretch' }}>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          {/* Main Conversation Feed */}
+          <div style={{ flex: 1, overflowY: 'auto', marginBottom: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
         {history.length === 0 ? (
           <div className="card" style={{ padding: '3rem 2rem', textAlign: 'center', margin: 'auto 0' }}>
             <div style={{
@@ -461,9 +555,112 @@ export default function ChatPage({
 
         {selectedConn && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.5rem', fontSize: '0.75rem', color: '#64748b' }}>
-            <span>Press Enter to ask. Reads schema & runs in read-only transaction.</span>
+            <span>Press Enter to ask. Reads schema &amp; runs in read-only transaction.</span>
             <span>Gemini Flash Free API</span>
           </div>
+        )}
+      </div>
+        </div>
+
+        {/* Question-Only History Drawer / Sidebar */}
+        {isHistoryOpen && selectedConn && (
+          <aside className="card" style={{
+            width: '300px',
+            flexShrink: 0,
+            padding: '1rem',
+            display: 'flex',
+            flexDirection: 'column',
+            maxHeight: 'calc(100vh - 180px)',
+            position: 'sticky',
+            top: '1rem'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', paddingBottom: '0.625rem', borderBottom: '1px solid #1e293b' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <History size={16} color="#818cf8" />
+                <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#f8fafc' }}>
+                  Question History
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                {savedQuestions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearAllSaved}
+                    className="btn-secondary"
+                    style={{ fontSize: '0.7rem', padding: '0.2rem 0.45rem', color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.3)' }}
+                  >
+                    Clear all
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsHistoryOpen(false)}
+                  style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: '0.15rem' }}
+                  title="Close history"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {loadingSavedHistory ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#64748b', fontSize: '0.8rem', padding: '0.75rem 0' }}>
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Loading history...</span>
+                </div>
+              ) : savedQuestions.length === 0 ? (
+                <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748b', lineHeight: 1.5 }}>
+                  Successful questions for <strong>{selectedConn.name}</strong> will appear here for one-click re-ask.
+                </p>
+              ) : (
+                savedQuestions.map(h => (
+                  <div
+                    key={h.id}
+                    onClick={() => runQuestion(h.question)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      justifyContent: 'space-between',
+                      gap: '0.5rem',
+                      padding: '0.55rem 0.65rem',
+                      background: '#090d16',
+                      border: '1px solid #1e293b',
+                      borderRadius: '0.45rem',
+                      cursor: isLoading ? 'not-allowed' : 'pointer',
+                      transition: 'border-color 0.15s ease'
+                    }}
+                    title="Click to ask again"
+                  >
+                    <span style={{
+                      fontSize: '0.8rem',
+                      color: '#e2e8f0',
+                      lineHeight: 1.4,
+                      wordBreak: 'break-word',
+                      flex: 1
+                    }}>
+                      {h.question}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteSavedItem(e, h.id)}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#64748b',
+                        cursor: 'pointer',
+                        padding: '0.15rem',
+                        flexShrink: 0
+                      }}
+                      title="Delete from history"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </aside>
         )}
       </div>
     </div>

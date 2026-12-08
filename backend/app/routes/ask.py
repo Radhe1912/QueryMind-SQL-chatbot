@@ -1,10 +1,11 @@
 import time
+from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from app.db import get_db
-from app.models import Connection, QueryLog
+from app.models import Connection, QueryLog, QuestionHistory
 from app.services.crypto import decrypt_password
 from app.services.schema import extract_schema_text
 from app.services.validator import validate_and_format_sql
@@ -17,6 +18,46 @@ router = APIRouter(tags=["ask"])
 class AskIn(BaseModel):
     connection_id: int
     question: str = Field(..., min_length=3, max_length=1000)
+    history: Optional[list[Any]] = None
+
+
+def sanitize_history(raw_history: Optional[list[Any]]) -> list[dict]:
+    """Keep at most the last 3 valid {question, sql} turns; ignore invalid items."""
+    if not isinstance(raw_history, list):
+        return []
+    valid = []
+    for item in raw_history:
+        if not isinstance(item, dict):
+            continue
+        q = item.get("question")
+        s = item.get("sql")
+        if not isinstance(q, str) or not isinstance(s, str):
+            continue
+        q_clean = q.strip()
+        s_clean = s.strip()
+        if not q_clean or len(q_clean) > 1000:
+            continue
+        if not s_clean or len(s_clean) > 2000:
+            continue
+        valid.append({"question": q_clean, "sql": s_clean})
+    return valid[-3:]
+
+
+def save_question_history(db: Session, connection_id: int, question: str) -> None:
+    """Store question text only for successful asks; update timestamp if it already exists."""
+    clean_q = question.strip()
+    if not clean_q:
+        return
+    now = datetime.now(timezone.utc)
+    existing = (
+        db.query(QuestionHistory)
+        .filter(QuestionHistory.connection_id == connection_id, QuestionHistory.question == clean_q)
+        .first()
+    )
+    if existing:
+        existing.created_at = now
+    else:
+        db.add(QuestionHistory(connection_id=connection_id, question=clean_q, created_at=now))
 
 
 class AskOut(BaseModel):
@@ -66,9 +107,16 @@ def ask_question_endpoint(payload: AskIn, db: Session = Depends(get_db)):
                 detail={"code": "CONNECTION_FAILED", "message": f"Unable to read schema from database: {str(e)}"}
             )
 
+    clean_history = sanitize_history(payload.history)
+
     # 3. Call Gemini to generate SQL
     try:
-        llm_response = generate_sql(payload.question, schema_text)
+        llm_response = generate_sql(
+            payload.question,
+            schema_text,
+            history=clean_history,
+            ai_notes=conn.ai_notes,
+        )
     except LLMError as e:
         status_code = status.HTTP_429_TOO_MANY_REQUESTS if e.code == "LLM_QUOTA" else status.HTTP_502_BAD_GATEWAY
         # Log LLM error to query_log
@@ -161,6 +209,7 @@ def ask_question_endpoint(payload: AskIn, db: Session = Depends(get_db)):
             duration_ms=duration_ms
         )
         db.add(log_entry)
+        save_question_history(db, conn.id, payload.question)
         db.commit()
 
         return AskOut(
@@ -189,7 +238,13 @@ def ask_question_endpoint(payload: AskIn, db: Session = Depends(get_db)):
                 pass
 
         try:
-            retry_llm_res = generate_sql(payload.question, schema_text, error=first_error_msg)
+            retry_llm_res = generate_sql(
+                payload.question,
+                schema_text,
+                error=first_error_msg,
+                history=clean_history,
+                ai_notes=conn.ai_notes,
+            )
         except Exception:
             retry_llm_res = None
 
@@ -215,6 +270,7 @@ def ask_question_endpoint(payload: AskIn, db: Session = Depends(get_db)):
                         duration_ms=duration_ms
                     )
                     db.add(log_entry)
+                    save_question_history(db, conn.id, payload.question)
                     db.commit()
 
                     return AskOut(
